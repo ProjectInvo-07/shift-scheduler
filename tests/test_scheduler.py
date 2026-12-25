@@ -362,8 +362,9 @@ class TestHTTPServerIntegration(unittest.TestCase):
         data = json.dumps(body).encode("utf-8") if body is not None else None
         headers = {"Content-Type": "application/json"} if body is not None else {}
         req = urllib_request.Request(self.base_url + path, data=data, headers=headers, method=method)
+        opener = urllib_request.build_opener(urllib_request.ProxyHandler({}))
         try:
-            with urllib_request.urlopen(req, timeout=5) as resp:
+            with opener.open(req, timeout=5) as resp:
                 return resp.status, dict(resp.headers), resp.read()
         except urllib_error.HTTPError as err:
             return err.code, dict(err.headers), err.read()
@@ -584,6 +585,70 @@ class TestHTTPServerIntegration(unittest.TestCase):
         self.assertEqual(names, ["Raj", "Ritwick", "Sibi", "Rahil", "Dino"])
         by_name = {e["name"]: e["week1Shift"] for e in res["entries"]}
         self.assertEqual(by_name, {"Raj": "B", "Ritwick": "B", "Sibi": "A", "Rahil": "C", "Dino": "B"})
+
+    def test_vercel_wsgi_app_entrypoint(self):
+        import io
+        import server as srv
+
+        self.assertTrue(callable(srv.app))
+        self.assertIs(srv.application, srv.app)
+
+        def _call(method: str, path: str, query: str = "", body: bytes = b""):
+            captured = {}
+
+            def start_response(status, headers):
+                captured["status"] = int(status.split(" ", 1)[0])
+                captured["headers"] = {k.lower(): v for k, v in headers}
+
+            environ = {
+                "REQUEST_METHOD": method,
+                "PATH_INFO": path,
+                "QUERY_STRING": query,
+                "CONTENT_LENGTH": str(len(body)),
+                "wsgi.input": io.BytesIO(body),
+            }
+            chunks = srv.app(environ, start_response)
+            return captured["status"], captured["headers"], b"".join(chunks)
+
+        # Static HTML, CSS, JS
+        st, hdr, raw = _call("GET", "/")
+        self.assertEqual(st, 200)
+        self.assertIn("text/html", hdr["content-type"])
+        self.assertIn(b"ShiftFlow", raw)
+
+        st, hdr, raw = _call("GET", "/css/styles.css")
+        self.assertEqual(st, 200)
+        self.assertIn("text/css", hdr["content-type"])
+
+        st, hdr, raw = _call("GET", "/js/app.js")
+        self.assertEqual(st, 200)
+        self.assertIn("javascript", hdr["content-type"])
+
+        # Health, matrix, template CSV
+        st, hdr, raw = _call("GET", "/api/health")
+        self.assertEqual(st, 200)
+        self.assertEqual(json.loads(raw), {"status": "ok", "storage": "in-memory"})
+
+        st, hdr, raw = _call("GET", "/api/rotation/matrix", "startWeek=1&weeks=6")
+        self.assertEqual(st, 200)
+        self.assertIn("rows", json.loads(raw))
+
+        st, hdr, raw = _call("GET", "/api/import/template-csv")
+        self.assertEqual(st, 200)
+        self.assertIn("text/csv", hdr["content-type"])
+
+        # Create employee via POST (then reset so shared store stays clean)
+        payload = json.dumps(
+            {"name": "WsgiTestEmp", "role": "Shift Operations", "maxWeeklyHours": 40, "hourlyRate": 28}
+        ).encode("utf-8")
+        st, _, raw = _call("POST", "/api/employees", body=payload)
+        self.assertEqual(st, 201)
+        self.assertEqual(json.loads(raw)["name"], "WsgiTestEmp")
+        _call("POST", "/api/reset")
+
+        # Path traversal blocked
+        st, _, _ = _call("GET", "/../server.py")
+        self.assertEqual(st, 404)
 
 
 if __name__ == "__main__":
