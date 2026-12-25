@@ -21,9 +21,54 @@ from backend.store import StateStore
 from server import create_server
 
 
+def _seed_five_employees(store: StateStore) -> None:
+    """Seed the 5 test employees in phase order 0..4 so offsets match exactly."""
+    specs = [
+        ("Sibi", 0, "Morning"),
+        ("Raj", 1, "Afternoon"),
+        ("Rahil", 2, "Night"),
+        ("Ritwick", 3, "Afternoon"),
+        ("Dino", 4, "Night"),
+    ]
+    for name, off, pref in specs:
+        store.create_employee(
+            {
+                "name": name,
+                "role": "Shift Operations",
+                "maxWeeklyHours": 40,
+                "hourlyRate": 28,
+                "preferredShift": pref,
+                "rotationOffset": off,
+            }
+        )
+
+
 class TestFairTurnQueueEngine(unittest.TestCase):
+    def test_starts_empty_without_demo_data(self):
+        store = StateStore(reference_date=date(2026, 1, 5))
+        self.assertEqual(store.employees, [])
+        self.assertEqual(store.shifts, [])
+        st = store.get_state("2026-01-05")
+        self.assertEqual(st["employees"], [])
+        self.assertEqual(st["shifts"], [])
+        self.assertEqual(st["analysis"]["summary"]["totalShifts"], 0)
+        self.assertEqual(st["analysis"]["summary"]["errorCount"], 0)
+        m = store.get_rotation_matrix(start_week=1, num_weeks=6)
+        self.assertEqual(m["rows"], [])
+        self.assertEqual(m["activeEmployeeCount"], 0)
+        self.assertEqual(m["targetACount"], 2)
+        self.assertEqual(m["targetCCount"], 2)
+
+        # Adding an employee then clearing via reset_demo_data returns to empty
+        store.create_employee({"name": "Alice", "role": "Shift Operations", "maxWeeklyHours": 40, "hourlyRate": 28})
+        self.assertEqual(len(store.employees), 1)
+        st2 = store.reset_demo_data()
+        self.assertEqual(st2["employees"], [])
+        self.assertEqual(st2["shifts"], [])
+
     def test_turn_queue_fairness_even_and_odd_n_4_to_10(self):
         store = StateStore(reference_date=date(2026, 1, 5))
+        _seed_five_employees(store)
 
         for target_n in range(5, 13):
             while len(store.employees) < target_n:
@@ -93,6 +138,7 @@ class TestFairTurnQueueEngine(unittest.TestCase):
 
     def test_ritwick_and_bala_w1_a_wait_for_all_others(self):
         store = StateStore(reference_date=date(2026, 1, 5))
+        _seed_five_employees(store)
         ritwick = next(e for e in store.employees if e["name"] == "Ritwick")
 
         # Put Ritwick on phase 0 (A in W1) and add Bala on phase 1 (A in W1) -> N=6
@@ -134,6 +180,7 @@ class TestFairTurnQueueEngine(unittest.TestCase):
 
     def test_manual_change_recalculates_fairly_without_consecutive_repeats(self):
         store = StateStore(reference_date=date(2026, 1, 5))
+        _seed_five_employees(store)
         # Add Bala, Leon, Kiran -> N = 8 (even team: 4W rounds, 4 employees on B each week)
         store.create_employee({"name": "Bala", "role": "Shift Operations", "maxWeeklyHours": 40, "hourlyRate": 28, "rotationOffset": 0})
         store.create_employee({"name": "Leon", "role": "Shift Operations", "maxWeeklyHours": 40, "hourlyRate": 28})
@@ -195,6 +242,7 @@ class TestFairTurnQueueEngine(unittest.TestCase):
     def test_strict_fifo_rotational_order_after_manual_w2_override(self):
         """Reproduce the exact 8-employee screenshot scenario and verify FIFO order."""
         store = StateStore(reference_date=date(2026, 1, 5))
+        _seed_five_employees(store)
         store.create_employee({"name": "Bala", "role": "Shift Operations", "maxWeeklyHours": 40, "hourlyRate": 28, "rotationOffset": 0})
         store.create_employee({"name": "Leon", "role": "Shift Operations", "maxWeeklyHours": 40, "hourlyRate": 28})
         store.create_employee({"name": "Kiran", "role": "Shift Operations", "maxWeeklyHours": 40, "hourlyRate": 28})
@@ -223,6 +271,7 @@ class TestFairTurnQueueEngine(unittest.TestCase):
     def test_no_auto_swap_lock_pollution_john_and_harish_w4_c(self):
         """Ensure auto-swaps never pollute manual_week_locks and Bala W4=C cannot trap John/Harish."""
         store = StateStore(reference_date=date(2026, 1, 5))
+        _seed_five_employees(store)
         for name in ("Bala", "Leon", "Kiran", "Harish", "John"):
             store.create_employee(
                 {"name": name, "role": "Shift Operations", "maxWeeklyHours": 40, "hourlyRate": 28}
@@ -291,6 +340,7 @@ class TestFairTurnQueueEngine(unittest.TestCase):
 
     def test_other_presets_still_work(self):
         store = StateStore(reference_date=date(2026, 1, 5))
+        _seed_five_employees(store)
         res_1 = store.apply_rotation_preset("dynamic_fair_ac", apply_weeks=6)
         self.assertEqual(res_1["matrix"]["weeks"][0]["coverage"], {"A": 1, "B": 3, "C": 1})
 
@@ -371,6 +421,11 @@ class TestHTTPServerIntegration(unittest.TestCase):
 
     def test_http_add_employees_and_manual_cascade(self):
         self._req("POST", "/api/reset", {})
+        status, _, raw = self._req("GET", "/api/employees")
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(raw), [])
+        for name, off in (("Sibi", 0), ("Raj", 1), ("Rahil", 2), ("Ritwick", 3), ("Dino", 4)):
+            self._req("POST", "/api/employees", {"name": name, "role": "Shift Operations", "maxWeeklyHours": 40, "hourlyRate": 28, "rotationOffset": off})
         self._req("POST", "/api/employees", {"name": "Bala", "role": "Shift Operations", "maxWeeklyHours": 40, "hourlyRate": 28, "rotationOffset": 0})
         self._req("POST", "/api/employees", {"name": "Leon", "role": "Shift Operations", "maxWeeklyHours": 40, "hourlyRate": 28})
         self._req("POST", "/api/employees", {"name": "Kiran", "role": "Shift Operations", "maxWeeklyHours": 40, "hourlyRate": 28})

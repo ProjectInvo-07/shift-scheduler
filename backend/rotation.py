@@ -450,11 +450,14 @@ def build_rotation_matrix(
         else None
     )
 
-    if tq_mode and tq_sched:
+    if tq_mode and tq_sched and rot_employees:
         target_a = tq_sched["targetA"]
         target_c = tq_sched["targetC"]
         round_weeks = tq_sched["roundWeeks"]
         next_repeat_week = 1 + round_weeks
+    elif tq_mode:
+        round_weeks = 1
+        next_repeat_week = 2
     else:
         round_weeks = len(cycle)
         next_repeat_week = 1 + len(cycle)

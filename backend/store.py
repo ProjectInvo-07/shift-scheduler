@@ -76,6 +76,13 @@ class StateStore:
         self.settings["rotationCycle"] = cycle
         anchor_ws = self.settings.get("rotationAnchorWeek", DEFAULT_ANCHOR_WEEK)
         rot_count = sum(1 for e in self.employees if e.get("inRotation", True))
+        if rot_count == 0:
+            self.shifts = [
+                s
+                for s in self.shifts
+                if not str(s.get("templateId") or "").startswith("tpl_rot_")
+            ]
+            return
         span = max(min_weeks, rot_count + 1)
         for s in self.shifts:
             if str(s.get("templateId") or "").startswith("tpl_rot_"):
@@ -94,7 +101,7 @@ class StateStore:
         )
 
     def reset_demo_data(self) -> dict:
-        """Reset in-memory state to dynamic N-week no-repeat rotation (starts with 5 employees)."""
+        """Reset in-memory state to an empty schedule (no pre-seeded demo employees)."""
         with self._lock:
             anchor_ws = (
                 monday_of_week(self._reference_date).isoformat()
@@ -109,7 +116,7 @@ class StateStore:
                 "allowOvertimeFallback": False,
                 "rotationAnchorWeek": anchor_ws,
                 "rotationPreset": preset["id"],
-                "rotationCycle": list(preset["cycle"]),  # ["A", "A", "C", "C", "B"]
+                "rotationCycle": list(preset["cycle"]),
                 "autoScaleCycle": True,
                 "uniqueTurnAC": True,
                 "targetACount": 2,
@@ -119,75 +126,7 @@ class StateStore:
                 "workDays": [0, 1, 2, 3, 4],
             }
 
-            # Initial Week 1 ordering for Fair Turn-Queue:
-            #   0: Sibi (A), 1: Raj (A), 2: Rahil (C), 3: Ritwick (C), 4: Dino (B)
-            self.employees = [
-                {
-                    "id": "emp_raj",
-                    "name": "Raj",
-                    "role": "Shift Operations",
-                    "email": "raj@shiftflow.local",
-                    "maxWeeklyHours": 40,
-                    "hourlyRate": 28,
-                    "preferredShift": "Afternoon",
-                    "rotationOffset": 1,
-                    "inRotation": True,
-                    "availability": _mon_fri_full_avail(),
-                    "timeOffDates": [],
-                },
-                {
-                    "id": "emp_ritwick",
-                    "name": "Ritwick",
-                    "role": "Shift Operations",
-                    "email": "ritwick@shiftflow.local",
-                    "maxWeeklyHours": 40,
-                    "hourlyRate": 28,
-                    "preferredShift": "Afternoon",
-                    "rotationOffset": 3,
-                    "inRotation": True,
-                    "availability": _mon_fri_full_avail(),
-                    "timeOffDates": [],
-                },
-                {
-                    "id": "emp_sibi",
-                    "name": "Sibi",
-                    "role": "Shift Operations",
-                    "email": "sibi@shiftflow.local",
-                    "maxWeeklyHours": 40,
-                    "hourlyRate": 28,
-                    "preferredShift": "Morning",
-                    "rotationOffset": 0,
-                    "inRotation": True,
-                    "availability": _mon_fri_full_avail(),
-                    "timeOffDates": [],
-                },
-                {
-                    "id": "emp_rahil",
-                    "name": "Rahil",
-                    "role": "Shift Operations",
-                    "email": "rahil@shiftflow.local",
-                    "maxWeeklyHours": 40,
-                    "hourlyRate": 28,
-                    "preferredShift": "Night",
-                    "rotationOffset": 2,
-                    "inRotation": True,
-                    "availability": _mon_fri_full_avail(),
-                    "timeOffDates": [],
-                },
-                {
-                    "id": "emp_dino",
-                    "name": "Dino",
-                    "role": "Shift Operations",
-                    "email": "dino@shiftflow.local",
-                    "maxWeeklyHours": 40,
-                    "hourlyRate": 28,
-                    "preferredShift": "Night",
-                    "rotationOffset": 4,
-                    "inRotation": True,
-                    "availability": _mon_fri_full_avail(),
-                    "timeOffDates": [],
-                },
-            ]
+            self.employees = []
 
             self.templates = [
                 {
@@ -220,7 +159,6 @@ class StateStore:
             ]
 
             self.shifts = []
-            self._sync_dynamic_rotation(min_weeks=6)
             return self.get_state(anchor_ws)
 
     def get_state(self, week_start_str: str | None = None) -> dict:

@@ -335,7 +335,25 @@ export function renderRotationView(state, matrix, ui) {
     ${renderCycleLegend(matrix)}
 
     <section class="card rotation-scroll">
-      ${effectiveMode === "daily" ? renderDailyExcelTable(matrix) : renderSummaryTable(matrix)}
+      ${
+        !matrix.rows || matrix.rows.length === 0
+          ? `<div class="empty-box" style="padding:48px 24px;">
+               <h3 style="margin:0 0 8px;color:var(--text);font-size:17px;">No employees added yet</h3>
+               <p style="margin:0 auto 18px;max-width:440px;font-size:13.5px;color:var(--muted);">
+                 Import your Week 1 schedule from Excel/CSV/JSON or add employees manually to generate the rotation.
+               </p>
+               <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-bottom:14px;">
+                 <button type="button" class="btn btn-primary btn-sm" data-action="open-import-week1" ${ui.busy ? "disabled" : ""}>Import W1 (CSV / Excel)</button>
+                 <button type="button" class="btn btn-outline btn-sm" data-action="add-employee" ${ui.busy ? "disabled" : ""}>+ Add Employee</button>
+               </div>
+               <a href="/api/import/template-csv" download style="font-size:12.5px;color:var(--primary);font-weight:600;text-decoration:none;">
+                 Download Sample CSV Template
+               </a>
+             </div>`
+          : effectiveMode === "daily"
+            ? renderDailyExcelTable(matrix)
+            : renderSummaryTable(matrix)
+      }
     </section>
   `;
 }

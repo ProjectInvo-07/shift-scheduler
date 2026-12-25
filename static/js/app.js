@@ -728,7 +728,7 @@ document.getElementById("btn-export-json").addEventListener("click", () => {
 });
 
 document.getElementById("btn-reset-demo").addEventListener("click", async () => {
-  if (!confirm("Reset all in-memory data back to the 5-week Excel rotation dataset?")) return;
+  if (!confirm("Clear all employees and schedule data?")) return;
   try {
     state = await api.resetDemo();
     ui.rotStartWeek = 1;
@@ -738,7 +738,7 @@ document.getElementById("btn-reset-demo").addEventListener("click", async () => 
     ui.conflictsOpen = false;
     matrix = await api.getRotationMatrix(ui.rotStartWeek, ui.rotWeeks);
     render();
-    showToast("Rotation demo data restored.", "success");
+    showToast("All schedule data cleared.", "success");
   } catch (err) {
     showToast(err.message, "error");
   }
